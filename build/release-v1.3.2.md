@@ -6,6 +6,10 @@
 
 - 命名猪灵 / 猪灵蛮兵在主世界仍会抖动（一直播转化动画却不转化）的问题
 
+## 配置
+
+- 新增 `[rarity_tags] enable_rarity_tags`，默认 `true`
+
 ## 依赖
 
 - 必需：Minecraft 1.21.1、NeoForge 21.1.235+
