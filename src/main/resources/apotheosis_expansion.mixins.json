@@ -12,6 +12,8 @@
         "NameTagItemMixin",
         "NamedPiglinConversionMixin",
         "PlayerFoodMixin",
+        "raritytag.IngredientRarityTagMixin",
+        "raritytag.ItemStackRarityTagMixin",
         "spawn.LocalMobCapCalculatorMixin",
         "spawn.MobCountsMixin",
         "spawn.SpawnStateMixin",

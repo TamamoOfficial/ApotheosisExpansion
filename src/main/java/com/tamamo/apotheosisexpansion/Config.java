@@ -107,6 +107,10 @@ public final class Config {
     public static final DoubleValue SPAWN_LANES_MIN_REGIONAL_DIFFICULTY;
     public static final BooleanValue SPAWN_LANES_REAL_PLAYERS_ONLY;
 
+    // ==== [rarity_tags] ====================================================
+
+    public static final BooleanValue ENABLE_RARITY_TAGS;
+
     // ==== [adventure] ======================================================
 
     public static final BooleanValue ENABLE_NAMED_PEACEFUL_PROTECTION;
@@ -892,6 +896,59 @@ public final class Config {
         }
         b.pop(); // gems
 
+        // ---------------------------------------------------------------- rarity_tags
+        b.comment(
+            "Item tags that follow an item's Apotheosis rarity, for use in data packs.",
+            "随物品神化稀有度变化的物品标签，供数据包使用。",
+            "",
+            "Every Apotheosis rarity gets a tag such as #apoth:rarity/epic. Those tags ship",
+            "每个神化稀有度对应一个标签，例如 #apoth:rarity/epic。这些标签随模组提供，",
+            "with an empty 'values' list on purpose: rarity is a component on the ItemStack,",
+            "但 'values' 故意留空：稀有度是物品堆上的组件，",
+            "not a property of the registered item, so no data file can list the members.",
+            "而不是注册项本身的属性，所以没有数据文件能列出成员。",
+            "Membership is answered at runtime from the stack's own rarity component, so",
+            "成员资格在运行时按物品堆自身的稀有度组件判定，因此",
+            "an item is in #apoth:rarity/epic exactly while it is epic, and drops out when it",
+            "一件物品的稀有度是 epic 时它就在 #apoth:rarity/epic 里，稀有度改变",
+            "is reforged or upgraded. Only items that carry at least one affix qualify, which",
+            "（重铸、升级）后自动离开。只有带至少一条词条的物品算数，",
+            "matches Apotheosis' own apotheosis:affix ingredient.",
+            "与神化自带的 apotheosis:affix 原料一致。",
+            "",
+            "Turning this off makes every such tag match nothing. Recipes that already",
+            "关闭后这些标签一律不匹配任何物品。已经写了这些标签的配方",
+            "reference them keep loading (the tags still exist), they simply stop matching.",
+            "仍然能加载（标签本身还在），只是不再命中任何东西。",
+            "",
+            "Server-authoritative; hot-reloadable.",
+            "服务端生效，可热更新。")
+            .translation(KEY + "rarity_tags")
+            .push("rarity_tags");
+        ENABLE_RARITY_TAGS = b
+            .comment(
+                "Whether the apoth:rarity/* item tags track Apotheosis rarity.",
+                "apoth:rarity/* 物品标签是否随神化稀有度变化。",
+                "",
+                "The tags are #apoth:rarity/common, #apoth:rarity/uncommon, #apoth:rarity/rare,",
+                "标签为 #apoth:rarity/common、#apoth:rarity/uncommon、#apoth:rarity/rare、",
+                "#apoth:rarity/epic and #apoth:rarity/mythic, plus one for every rarity any",
+                "#apoth:rarity/epic、#apoth:rarity/mythic，以及任何数据包额外加入的",
+                "data pack adds. In JSON use them like any other tag: \"#apoth:rarity/epic\".",
+                "稀有度；在 JSON 里与普通标签写法相同：\"#apoth:rarity/epic\"。",
+                "",
+                "Note: a rarity tag only knows 'affixed items of this rarity', not 'this exact",
+                "注意：稀有度标签表达的是「该稀有度且带词条的物品」，而不是",
+                "item at this rarity'. Combine it with an item list or another tag when the",
+                "「某件具体物品处于该稀有度」。需要限定物品种类时，",
+                "item type matters, e.g. a neoforge:components ingredient or an advancement",
+                "请与物品列表或其它标签组合，例如 neoforge:components 原料或进度里的",
+                "ItemPredicate carrying both 'items' and this tag.",
+                "ItemPredicate 同时写 'items' 和该标签。")
+            .translation(KEY + "rarity_tags.enable_rarity_tags")
+            .define("enable_rarity_tags", true);
+        b.pop(); // rarity_tags
+
         // ---------------------------------------------------------------- compat
         b.comment(
             "Mod integrations.",
@@ -1318,6 +1375,11 @@ public final class Config {
      */
     public static boolean enableSpawnerRuneTooltips() {
         return ENABLE_SPAWNER_RUNE_TOOLTIPS != null && ENABLE_SPAWNER_RUNE_TOOLTIPS.get();
+    }
+
+    /** Whether the {@code apoth:rarity/*} item tags track the stack's rarity. See {@code RarityTag}. */
+    public static boolean enableRarityTags() {
+        return ENABLE_RARITY_TAGS.get();
     }
 
     public static boolean enableRespawnHealthFix() {

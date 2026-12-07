@@ -8,8 +8,8 @@
 
 ## 配置文件
 
-位于 `config/apotheosis_expansion-common.toml`，共 **5 个段、47 个配置项**
-（31 个字面配置 + 16 个按模组开关，后者仅在对应模组安装时注册）。
+位于 `config/apotheosis_expansion-common.toml`，共 **5 个段、48 个配置项**
+（32 个字面配置 + 16 个按模组开关，后者仅在对应模组安装时注册）。
 
 ---
 
@@ -83,6 +83,7 @@
 | `gems` | `enable_gem_tweaks` | 宝石掉落调整总开关 |
 | `gems` | `gem_drop_chance_multiplier` | 掉落概率整体倍率 |
 | `gems` | `gem_weight_multipliers` | `"id=倍率"` 列表 |
+| `rarity_tags` | `enable_rarity_tags` | 带词条的物品是否拥有 `#apoth:rarity/<稀有度>` 物品标签 |
 | `compat/thermal` | `enable_thermal_invaders` | 热力元素生物联动总开关 |
 | `compat/thermal` | `enable_basalz_invader` | 岩石人 |
 | `compat/thermal` | `enable_blizz_invader` | 暴雪人 |
@@ -160,7 +161,7 @@
 ./gradlew build
 ```
 
-产物在 `build/libs/ApotheosisExpansion-1.21.1-neoforge-1.3.0.jar`。
+产物在 `build/libs/ApotheosisExpansion-1.21.1-neoforge-1.3.2.jar`。
 
 **依赖说明**：Apotheosis / Placebo / Apothic Attributes 从
 [Shadow's Maven](https://maven.shadowsoffire.dev/releases/dev/shadowsoffire/) 解析：
@@ -209,6 +210,9 @@ node build/test_filter_predicate.js
 node build/verify_repair_combine.js
 node build/verify_spawner_rune_tooltips.js
 node build/test_spawner_rune_tooltips.js
+node build/verify_rarity_tags.js
+node build/verify_cofh_rarity_tag.js
+node build/test_cofh_rarity_tag.js
 node build/verify_readme.js
 # ...
 ```
@@ -240,11 +244,16 @@ src/main/java/com/tamamo/apotheosisexpansion/
 ├── mixin/
 │   ├── AbstractContainerMenuMixin.java 制作装备注入
 │   ├── BossSpawnerTileMixin.java       刷怪笼抽 boss 时排除联动条目
-│   └── CreativeTargetFilter.java       BOSS 不锁定创造/旁观玩家
+│   ├── CreativeTargetFilter.java       BOSS 不锁定创造/旁观玩家
+│   └── raritytag/                      稀有度物品标签的两个注入
+│       ├── ItemStackRarityTagMixin.java    is(TagKey)/is(HolderSet)/getTags
+│       └── IngredientRarityTagMixin.java   Ingredient#test 与 hasNoItems
 ├── gems/
 │   ├── GemWeightTweaker.java       反射改 Gem.weights
 │   ├── GemChanceTweaker.java       反射改 GemLootModifier.entries
 │   └── GemTweakApplier.java        数据包同步 / 配置重载时调度
+├── raritytag/
+│   └── RarityTag.java               稀有度标签的运行时成员判定
 └── spawnerrune/
     ├── SpawnerRuneIntegration.java 可选依赖的 ModList 闸门（不含该模组类型）
     └── SpawnerRuneTooltips.java    读 spawner_modifier 配方生成 tooltip 行

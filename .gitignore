@@ -42,6 +42,10 @@ logs/
 *.bak
 *-before-*
 
+# Staging area for release builds. The jar is distributed as a GitHub Release asset, not through
+# git, so the repository stays source-only.
+/dist/
+
 # Locally generated javac classpath (absolute paths, machine specific)
 build/cp_full.txt
 cp_full.txt

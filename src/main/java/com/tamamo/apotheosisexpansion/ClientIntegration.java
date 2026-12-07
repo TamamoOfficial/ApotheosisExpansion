@@ -10,6 +10,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.neoforge.client.event.RecipesUpdatedEvent;
+import net.neoforged.neoforge.client.event.RenderTooltipEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
@@ -63,6 +64,53 @@ final class ClientIntegration {
             @SubscribeEvent
             public void onRecipesUpdated(RecipesUpdatedEvent event) {
                 SpawnerRuneTooltips.invalidate();
+            }
+        });
+    }
+
+    /**
+     * Reserves the rarity-tag line in the item tooltip, and joins it to CoFH Core's tag block when that is on screen.
+     *
+     * <h2>Why a tooltip line is needed at all</h2>
+     * Every programmatic query is answered at runtime from the stack's rarity component, but a <em>tag listing</em>
+     * tooltip is built from {@code Item#builtInRegistryHolder().tags()} - a property of the registered item. No mixin
+     * on {@code ItemStack} can reach that, so on a real client the CoFH Core "hold Ctrl for tags" block listed
+     * {@code #c:tools} and friends but never {@code #apoth:rarity/epic}. Adding the line ourselves makes the family
+     * visible regardless of which mod draws the rest of the list.
+     *
+     * <h2>Why there are two listeners rather than one</h2>
+     * The line has to be added in {@code ItemTooltipEvent} (that is where tooltip text is decided) but has to be
+     * <em>placed</em> in {@code GatherComponents} (that is where the final element order exists, after CoFH has added
+     * its block). See {@link com.tamamo.apotheosisexpansion.raritytag.CoFHItemTagBlock} for why the block cannot be
+     * joined any earlier. Either listener alone leaves the line in a readable but wrong-looking place; together they
+     * produce one line inside the block.
+     */
+    static void registerRarityTagTooltip() {
+        NeoForge.EVENT_BUS.register(new Object() {
+
+            // LOW priority so the line lands after other mods' tooltip additions rather than interrupting them.
+            @SubscribeEvent(priority = EventPriority.LOW)
+            public void onTooltip(ItemTooltipEvent event) {
+                com.tamamo.apotheosisexpansion.raritytag.RarityTagTooltip.append(
+                    event.getToolTip(), event.getItemStack(), event.getFlags());
+            }
+
+            /**
+             * Moves the line above into CoFH Core's own "Item Tags" block.
+             *
+             * <h2>Why a second event is needed at all</h2>
+             * The line added above is already in the list by the time CoFH builds its block, but CoFH builds that block
+             * in {@link ItemTooltipEvent} from the statically bound item tags and simply appends its entries - there is
+             * no insertion point to hook, at any priority. {@code GatherComponents} is the next stage and hands over the
+             * finished element list, which is the earliest place the two can be re-ordered without touching CoFH.
+             *
+             * <p>LOW as well, so every other tooltip listener has already added its lines and the block has its final
+             * shape before this moves anything.
+             */
+            @SubscribeEvent(priority = EventPriority.LOW)
+            public void onGatherComponents(RenderTooltipEvent.GatherComponents event) {
+                com.tamamo.apotheosisexpansion.raritytag.CoFHItemTagBlock.merge(
+                    event.getTooltipElements(), event.getItemStack());
             }
         });
     }

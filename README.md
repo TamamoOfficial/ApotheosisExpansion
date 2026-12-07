@@ -26,6 +26,7 @@
 | **合并修复修复** | 修复合并时词条被重掷的 bug；合并产物不再凭空产出词条（漏洞修复） |
 | **宝石掉落调整** | 按倍率缩放宝石掉率与权重 |
 | **宝石图鉴（JEI/EMI）** | 每种宝石每个纯度一页：掉在哪些维度/层级、增幅具体数值；两者同装时只走 EMI |
+| **稀有度物品标签** | 带词条的物品动态拥有 `#apoth:rarity/epic` 这类物品标签（对应 5 档稀有度），配方、战利品与命令可直接按稀有度筛选；标签随重铸/升级自动变化 |
 | **饱食度上限词条** | 新增 `max_food` 属性与「饕餮」词条，护甲可随机 roll 出更高的饱食度上限；HUD 自动改画多行鸡腿，装 Classic Bar 时改用它自己那条槽 |
 | **多人共享刷怪额度** | 同处一个刷怪平台的玩家共同抬高怪物上限，可选是否跨层级计数 |
 | **刷怪笼符文数值** | 在符文 tooltip 里直接列出它改动的数值，数值取自当前数据包 |
@@ -111,7 +112,7 @@
 ./gradlew build
 ```
 
-产物：`build/libs/ApotheosisExpansion-1.21.1-neoforge-1.3.0.jar`
+产物：`build/libs/ApotheosisExpansion-1.21.1-neoforge-1.3.2.jar`
 
 依赖由 Gradle 自动从 [Shadow's Maven](https://maven.shadowsoffire.dev/releases/dev/shadowsoffire/) 下载，
 **克隆后无需手动准备任何 jar**。开发机的 Gradle 因 `native-platform.dll` 无法启动，实际用 `javac` 直接编译，
@@ -129,8 +130,16 @@
 
 ---
 
+## 鸣谢
+
+1. **[Apotheosis](https://github.com/Shadows-of-Fire/Apotheosis) 原作者** —— Shadows-of-Fire 及其贡献者，神化本体提供了本模组
+   所扩展的全部词条、宝石、稀有度与入侵者框架
+2. **Tamamo_Official** —— 本扩展模组（Apotheosis Expansion）的作者
+
+---
+
 ## 许可
 
-[MIT](LICENSE) © Tamamo
+[MIT](LICENSE) © Tamamo_Official
 
 本模组是 [Apotheosis](https://github.com/Shadows-of-Fire/Apotheosis) 的扩展，不包含其任何代码或资源。

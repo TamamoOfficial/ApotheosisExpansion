@@ -68,6 +68,17 @@ public final class NamedMobPeacefulProtection {
     public static final String PROTECTED_TAG = "apotheosis_expansion.named";
 
     /**
+     * Marker recording that this mod - not the {@code IsImmuneToZombification} NBT flag and not a portal - is the
+     * reason a piglin is immune to zombification.
+     * <p>
+     * Lives here rather than in {@code NamedPiglinConversionMixin} so the constant is never merged into
+     * {@code AbstractPiglin} as a mixin field; it is also the natural home next to the tag that triggers it.
+     * Its only job is reversibility: removing the name tag or switching the toggle off must restore immunity to
+     * what it was <em>before</em> the player named the piglin, so the mixin only ever clears a flag it set itself.
+     */
+    public static final String IMMUNE_MARKER_TAG = "apotheosis_expansion.named_immune";
+
+    /**
      * Denies the Peaceful despawn of a tagged mob.
      * <p>
      * <b>Ordering.</b> The difficulty test comes first and costs one field read, because vanilla fires this event

@@ -7,7 +7,11 @@ issueTrackerURL="https://github.com/Shadows-of-Fire/Apotheosis"
 modId="apotheosis_expansion"
 version="${file.jarVersion}"
 displayName="Apotheosis Expansion"
-authors="Tamamo"
+authors="Tamamo_Official"
+credits='''
+1. Apotheosis (神化) original authors - Shadows-of-Fire and contributors: the mod this addon extends
+2. Tamamo_Official: author of Apotheosis Expansion
+'''
 description='''
 Adds random Apotheosis affixes and gem sockets to items crafted by players,
 unlocks selected spawn eggs for mob spawners, tunes gem drop rates, and

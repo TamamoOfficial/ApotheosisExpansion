@@ -28,6 +28,7 @@ For a quick overview of what the mod does, see the [README](../README_en.md).
 - [15. Gem compendium (JEI/EMI)](#15-gem-compendium-jeiemi)
 - [16. Adventure: two protections for player-named mobs](#16-adventure-two-protections-for-player-named-mobs)
 - [17. The max hunger attribute (max_food)](#17-the-max-hunger-attribute-maxfood)
+- [18. Rarity item tags (apoth:rarity)](#18-rarity-item-tags-apothrarity)
 
 ---
 
@@ -1043,11 +1044,47 @@ return !this.level().dimensionType().piglinSafe()   // neither the Overworld nor
 (15 seconds). Lead a pet piglin through a portal into the Overworld and it becomes a zombified piglin -
 gear, tags and AI all replaced - fifteen seconds later.
 
-`NamedPiglinConversionMixin` injects at the head of `isConverting` and returns false for a tagged mob.
-The timer never even starts. That is cleaner than cancelling `LivingConversionEvent.Pre`, which fires
-every tick from the 300th on, does not stop the counter, and would leave the mob standing in its
-pre-conversion retreat behaviour (`PiglinAi` picks the retreat sound through the same gate). Remove the
-tag or the toggle and the 15-second count restarts from zero.
+`NamedPiglinConversionMixin` now flips *vanilla's own immunity flag* (`setImmuneToZombification(true)`)
+at the head of `customServerAiStep`. That is the 1.3.1 change, and it is the only place this feature can
+correctly act.
+
+**The 1.3.0 defect: a named piglin kept shivering.** That build injected at the head of `isConverting` and
+forced `false` for a tagged mob. The conversion stopped, but the mob kept shaking. The real cause is that
+**entity tags are not synched**:
+
+- `Entity#addTag` only adds a string to the local `tags` set and never touches `SynchedEntityData`, so
+  `apotheosis_expansion.named` exists **only on the server**; the client's copy of the entity never has it;
+- the mixin applies on both sides, but on the client `getTags().contains(PROTECTED_TAG)` is always false, so
+  the client's `isConverting()` computes **true** by the unmodified vanilla rule (the Overworld really is not
+  `piglinSafe`);
+- and `PiglinRenderer#isShaking` reads exactly that value:
+
+```java
+PiglinRenderer#isShaking      // client:  super.isShaking(mob) || (mob instanceof AbstractPiglin p && p.isConverting())
+PiglinAi#getSoundForActivity  // server:  prefers PIGLIN_RETREAT while isConverting()
+```
+
+So the server said "not converting" while the client said "converting": the former was a forged return value,
+the latter was the renderer's truth, and the shiver therefore had no reason to ever end.
+
+**The fix: change the state, not the method - and change a state that is synched.**
+`DATA_IMMUNE_TO_ZOMBIFICATION` is a `SynchedEntityData` entry (`EntityDataSerializers.BOOLEAN`) that travels
+in `ClientboundSetEntityDataPacket`; it is the flag a nether portal already uses. Setting it for a tagged
+piglin makes the **unmodified** `isConverting` return false on both sides:
+
+- the server takes vanilla's `else` branch and zeroes `timeInOverworld` every tick, so the 300-tick threshold
+  is never reached;
+- the client receives the same flag, so `isConverting()` is false there too and `PiglinRenderer#isShaking`
+  stops asking for the conversion shake at once - **"must not shiver" is guaranteed by this step, with no
+  separate client mixin**;
+- `PiglinAi` no longer picks the pre-conversion retreat, so the piglin keeps its normal behaviour.
+
+**Reversible.** A piglin may already be immune (NBT field or portal), and this mod must not revoke an
+immunity it never granted. The handler only adds an `apotheosis_expansion.named_immune` marker when *it* is
+the one turning immunity on; if the mob is already immune, nothing is recorded. Removing the name tag or
+switching the toggle off undoes only this mod's own change and resets the clock to a clean 15 seconds. The
+marker obeys `/tag`'s `StringArgumentType.word()` character set (`[0-9A-Za-z_.+-]`, no colon), so scripts can
+clear it by hand.
 
 Scope is the piglin family only, as requested: `AbstractPiglin` covers piglin and piglin brute.
 Hoglin declares its own `isConverting` instead of inheriting this one, so the mixin structurally
@@ -1060,9 +1097,11 @@ Both features read the config live (per event / per tick): saving the TOML is en
 and the change applies to mobs already in the world immediately.
 
 `build/verify_named_piglin_mixin.js` guards every assumption of the second feature statically: the
-production name `isConverting()Z`, that `customServerAiStep` really gates on it at threshold 300,
-that Hoglin is not on the inheritance path, the injector shape (cancellable +
-`CallbackInfoReturnable<Boolean>`), and the config-key / mixin-registration / lang-key wiring.
+production name `isConverting()Z`, that `customServerAiStep` really gates on it at threshold 300, that the
+immunity flag goes through `SynchedEntityData` (i.e. actually reaches the client), that
+`PiglinRenderer#isShaking` does read `isConverting` (the origin of the 1.3.0 shiver), that Hoglin is not on
+the inheritance path, the injector shape (plain `CallbackInfo`, not cancellable, no `setReturnValue`), and
+the config-key / mixin-registration / lang-key wiring.
 
 ---
 
@@ -1180,3 +1219,162 @@ the `tick(Player)` descriptor, `Player` having exactly one constructor with the 
 `FoodData` genuinely having no Player field, the attribute being syncable and wired to PLAYER, both mixins being
 listed, the main class calling `register`, and the affix JSON's rarity keys all existing in the Apotheosis jar with
 integral `StepFunction` ranges.
+
+---
+
+## 18. Rarity item tags (`apoth:rarity`)
+
+An item carrying Apotheosis affixes **dynamically** belongs to an item tag named after its rarity, usable from data
+packs, recipes, loot and commands:
+
+```
+#apoth:rarity/common
+#apoth:rarity/uncommon
+#apoth:rarity/rare
+#apoth:rarity/epic
+#apoth:rarity/mythic
+```
+
+### 18.1 Why a data file cannot do this
+
+An item tag is a property of the **registered** `Item`: the pack loader resolves it once into a `HolderSet<Item>`, and
+`ItemStack#is(TagKey)` ends up at `Item#builtInRegistryHolder().is(tag)`. Rarity is a **component on the `ItemStack`**
+(`apotheosis:rarity`). The same diamond sword is the **same `Item`** whether it is plain or mythic, so no `values`
+list can express "this one is epic, that one is not".
+
+The files can therefore only make the *names* resolvable; membership has to be decided at runtime.
+
+### 18.2 Why the tag files still exist (and are empty)
+
+Even with every match at runtime, the names must be findable in the registry, or two vanilla parsers reject the whole
+file:
+
+| Parser | Consequence of an unknown tag |
+|---|---|
+| `Ingredient.CODEC_NONEMPTY` | the **recipe fails to load** |
+| `ComponentPredicateParser` (`/clear @s <predicate>`, ...) | throws `ERROR_UNKNOWN_TAG`; the command is unusable |
+
+That is why `getTagOrEmpty` means "unknown = error, empty = a legitimate empty set". This mod therefore ships a
+`{"values": []}` file per vanilla rarity under `data/apoth/tags/item/rarity/`.
+
+A tag is made of two parts: the namespace `apoth` and the path prefix `rarity/`. Keeping them separate puts the whole
+family under one path segment, so a family check costs one namespace comparison plus one `startsWith("rarity/")`.
+`apoth` is a **data pack namespace**, not a mod id (any namespace may carry tags), which is what keeps the spelling
+`#apoth:rarity/epic` far shorter than a mod-prefixed one.
+
+### 18.3 Which call sites are intercepted
+
+Five paths answer "is this stack in that tag" and **none of them share an implementation**, so all are intercepted:
+
+| Call site | Used by | Why vanilla falls short |
+|---|---|---|
+| `ItemStack#is(TagKey)` | the direct query | goes through `Holder.Reference#is`, the statically bound set |
+| `ItemStack#is(HolderSet)` | `ItemPredicate#test`, command predicates, advancements | goes through `HolderSet#contains`, also static |
+| `ItemStack#getTags()` | recipe-book search index (`SessionSearchTrees`), mods enumerating tags | returns the `Item`'s tag stream |
+| `Ingredient#test` | **recipes, salvaging**, smithing | iterates `getItems()` and compares by *item* - it never looks at the tag id |
+| `Ingredient#hasNoItems` | `ShapedRecipe#isIncomplete` | an empty tag expands to the `Empty Tag:` barrier marker, so the recipe is judged incomplete and **hidden from the recipe book** |
+
+`Ingredient#test` matters most: even if `is(TagKey)` answered correctly, a recipe would not match, because the tag was
+expanded into an item list at parse time. `hasNoItems` is the easiest to miss in the other direction - everything
+works, but the recipe is **invisible** in the recipe book and to JEI/EMI.
+
+### 18.4 "Carries affixes" is part of the test
+
+A stack qualifies only when its rarity is bound **and** it has at least one affix. That mirrors Apotheosis' own
+`apotheosis:affix` ingredient, and stops a socket-only item (the loot pipeline gives it a rarity component too) from
+claiming an affix tag.
+
+### 18.5 Why `Holder.Reference#tags()` is left alone
+
+That set is bound once in `bindTags` and the game assumes it never changes afterwards; writing to it is a data race on
+the registry. Answering from the component also means the tag moves **immediately** when reforging, supremacy or malice
+changes the rarity - something a static binding could never do.
+
+### 18.6 Usage
+
+A recipe (written like any other tag):
+
+```json
+{
+    "type": "minecraft:crafting_shapeless",
+    "ingredients": [
+        { "tag": "apoth:rarity:epic" },
+        { "item": "minecraft:nether_star" }
+    ],
+    "result": { "id": "minecraft:diamond", "count": 1 }
+}
+```
+
+A command:
+
+```
+/clear @s #apoth:rarity:epic
+```
+
+**Semantic boundary**: a rarity tag means "**any item of this rarity that carries affixes**", not "this specific item
+at this rarity". Combine it with another condition when the item type matters, e.g.:
+
+```json
+{
+    "type": "neoforge:components",
+    "items": "#c:tools/swords",
+    "components": { "apotheosis:rarity": "apotheosis:epic" }
+}
+```
+
+### 18.7 Rarities added by a data pack
+
+A pack adding its own `my_pack:fabled` rarity should also ship
+`data/apoth/tags/item/rarity/fabled.json` (contents `{"values": []}`). The runtime match never consults the registry,
+so the file is not needed for matching - it exists so that parsers resolving tags **by id** (commands, third-party
+mods) accept the name.
+
+### 18.8 How CoFH Core displays the tag
+
+With CoFH Core installed, holding `Ctrl` shows its own tag block: a grey "Item Tags" header followed by one indented
+dark-grey line per tag. It reads `Item#builtInRegistryHolder().tags()`, so `#apoth:rarity/*` can never appear there
+natively.
+
+This mod supplies the line and puts it **inside that block** instead of leaving it as a stray line below:
+
+| Stage | What happens | Why it has to be there |
+|---|---|---|
+| `ItemTooltipEvent` (LOW) | appends `#apoth:rarity/<rarity>` | this is where the tooltip's **text** is decided |
+| `RenderTooltipEvent.GatherComponents` (LOW) | **moves** that line to the end of the block | CoFH finished building the block in the previous stage, and it has no insertion point |
+
+The details that matter:
+
+- the block is found by **translation key** `info.cofh.item_tags`, never by the rendered words
+  (「物品标签」/「Item Tags」 change with the language)
+- an entry is recognised by its two-space indent plus the dark grey colour, exactly the shape CoFH emits
+- **CoFH's entries carry no `#`**: it renders `"  " + TagKey.location()`, i.e. `"  c:tools"`, while the `#c:tools`
+  lines in vanilla's advanced tooltip come from a different code path. The inserted line copies whatever spelling the
+  block actually uses, so it never becomes the one line with an extra `#`
+- the line is **moved**, not added: it is already in the list, so inserting another would show the tag twice
+- if the block already lists that rarity (another listener, or a future CoFH doing it natively), only this mod's copy
+  is removed - never two lines side by side
+- no CoFH, CoFH's `Show Item Tags` off, Ctrl not held, or a plain item: all four are silent no-ops
+- switching `enable_rarity_tags` off removes the line, hot
+
+### 18.9 Verification
+
+`build/verify_rarity_tags.js` statically guards the whole chain: both target classes resolve, all five `@Inject`
+members exist with their descriptors, each target's return count (`@At("RETURN")` hits **every** return), `is(TagKey)`
+genuinely going through `builtInRegistryHolder` and **never reading components** (which is why vanilla cannot work),
+`Ingredient#test` genuinely comparing by item identity, `hasNoItems` genuinely being what `isIncomplete` consults,
+`TagValue` genuinely producing the `Empty Tag:` barrier marker, all five tag files being valid JSON with an empty
+`values` array, both mixins listed in the config, and the toggle agreeing with its accessor.
+
+The CoFH half is guarded by two scripts:
+
+- `build/verify_cofh_rarity_tag.js` - checks every assumption in the table above against the **real CoFH jar**: the
+  handler is a `public static` `ItemTooltipEvent` listener, the header is `info.cofh.item_tags` **and translated** in
+  both `en_us` and `zh_cn` (without a translation CoFH degrades to a `literal`, and the block would stop being
+  recognisable), entries are `"  " + TagKey.toString()` in dark grey, they go through `List.add(Object)` only (so there
+  is no index to insert at), and `GatherComponents` exposes the mutable
+  `List<Either<FormattedText, TooltipComponent>>`. Without CoFH installed the CoFH part is SKIPped - the runtime
+  behaviour is a no-op there - while our own sources are still checked.
+- `build/test_cofh_rarity_tag.js` - compiles the **real `CoFHItemTagBlock.java`** against a set of minimal stand-ins and
+  runs a behaviour table: move rather than copy, drop our copy when the block already lists the rarity, a block at
+  index 0 with the line above it (the index shift after removal), the line landing after the **last** entry rather than
+  in the middle, and silent no-ops for a missing block, a missing rarity, and an empty list.

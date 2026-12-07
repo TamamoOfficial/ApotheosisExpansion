@@ -90,6 +90,9 @@ public class ApotheosisExpansion {
         if (FMLEnvironment.dist.isClient()) {
             ClientIntegration.registerConfigScreen(container);
 
+            // The rarity-tag tooltip line. Client-only because ItemTooltipEvent is a client-side event.
+            ClientIntegration.registerRarityTagTooltip();
+
             // The multi-row hunger bar. Wraps VanillaGuiLayers.FOOD_LEVEL and delegates to vanilla whenever the
             // ceiling is the default 20, so a player who never rolls the affix sees no change at all.
             com.tamamo.apotheosisexpansion.client.FoodHudIntegration.register(modBus);
@@ -118,6 +121,12 @@ public class ApotheosisExpansion {
             return;
         }
         String phase = event instanceof ModConfigEvent.Reloading ? "reloaded" : "loaded";
+
+        // The rarity-tag mixins run on paths that can be reached before this listener fires (item registration
+        // queries tags), so the cached toggle is dropped here and re-read lazily on the next query.
+        com.tamamo.apotheosisexpansion.raritytag.RarityTag.invalidate();
+        com.tamamo.apotheosisexpansion.raritytag.RarityTag.logActive();
+
         LOGGER.info("[ApotheosisExpansion] Config {}: affixes={}, sockets={}, rarity=[{}, {}], warden_unlock={}, elder_guardian_unlock={}, respawn_health_fix={}, gem_tweaks={} x{}, thermal_invaders={}, mekanism_invaders={}, ars_nouveau_invaders={}",
             phase, Config.enableAffixes(), Config.enableSockets(), Config.minRarity(), Config.maxRarity(),
             Config.enableWardenUnlock(), Config.enableElderGuardianUnlock(), Config.enableRespawnHealthFix(),

@@ -22,7 +22,7 @@ node build/validate_mek_tools.js   # 需要 Mekanism 两个 jar
 | `test_fake_tier_sync.js` | 假人层级继承的四个场景与解析优先级 |
 | `test_hot_reload.js` | 配置热更新：无重启标记、无静态缓存、缓存键含世代计数 |
 | `verify_creative_filter.js` | 索敌修复的两个 @Redirect 目标 |
-| `verify_named_piglin_mixin.js` | 命名猪灵免转化：isConverting 门控、类范围（Hoglin 不受影响）、注入器与配置/语言接线 |
+| `verify_named_piglin_mixin.js` | 命名猪灵免转化：`customServerAiStep` 注入点、免疫标记走 `SynchedEntityData`（会同步到客户端，所以抖动不会再残留）、`PiglinRenderer.isShaking` 依赖、类范围（Hoglin 不受影响）、注入器与配置/语言接线 |
 | `verify_gem_compendium.js` | 宝石图鉴：EMI 优先裁决、探测目标类真实存在、翻译键齐备、23 颗宝石规则核对 |
 | `verify_vanilla_bosses.js` | 原版三大 BOSS 的设定与风险点 |
 | `verify_piglich_gear.js` | 猪巫妖装备钩子的顺序与概率 |
@@ -33,6 +33,9 @@ node build/validate_mek_tools.js   # 需要 Mekanism 两个 jar
 | `test_spawner_rune_tooltips.js` | 符文 tooltip 的格式化行为表（用真实配方驱动：set/布尔/add/上下限/反向配方跳过） |
 | `parity_check.js` | 数据字段与上游 codec 的对应 |
 | `check_baby_derivation.js` | 宝宝权重是否为成年体的 1/3 |
+| `verify_rarity_tags.js` | 稀有度标签：混入目标、`Ingredient` 判定、标签文件、开关接线 |
+| `verify_cofh_rarity_tag.js` | CoFH 标签块：对真实 jar 核对标题键/条目写法/无插入点，缺 CoFH 时 SKIP |
+| `test_cofh_rarity_tag.js` | CoFH 标签块行为表：搬移不复制、去重、索引回移、静默 no-op |
 | `verify_readme.js` | 文档链接、锚点、中英配对、配置键覆盖 |
 
 **需要外部 jar 的脚本**另有依赖，见下文「环境变量」。

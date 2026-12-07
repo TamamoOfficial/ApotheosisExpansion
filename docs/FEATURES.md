@@ -27,6 +27,7 @@
 - [十五、宝石图鉴（JEI/EMI）](#十五宝石图鉴jeiemi)
 - [十六、冒险：命名生物的两项保护](#十六冒险命名生物的两项保护)
 - [十七、饱食度上限属性（max_food）](#十七饱食度上限属性maxfood)
+- [十八、稀有度物品标签（apoth:rarity）](#十八稀有度物品标签apothrarity)
 
 ---
 
@@ -979,10 +980,40 @@ return !this.level().dimensionType().piglinSafe()   // 主世界、末地都不 
 牵一只猪灵宠物过传送门来主世界，15 秒后它就变成了僵尸猪灵，名字之外的一切（装备、标签、
 仇恨逻辑）都被换掉。
 
-`NamedPiglinConversionMixin` 注入 `isConverting` 头部：带命名标签时直接返回 false。
-效果是**计时根本不会启动**——比取消 `LivingConversionEvent.Pre` 更干净：事件从第 300 tick
-起每 tick 触发一次且拦不住计时器继续走，而 `PiglinAi` 的「转化前撤退」行为也读同一个门控，
-短路之后猪灵连后退表现都没有，完全恢复正常行为。去掉标签或关闭开关后，15 秒计时从零重新开始。
+`NamedPiglinConversionMixin` 改为在 `customServerAiStep` 头部把**原版自己的免疫标记**
+（`setImmuneToZombification(true)`）打开。这是 1.3.1 的改动，也是本功能唯一正确的着力点。
+
+**1.3.0 的问题：命名后仍在抖动。** 那一版注入 `isConverting` 头部，标签存在时强制返回 false。
+转化确实停了，但生物一直在抖。真正的原因是**实体标签不同步**：
+
+- `Entity#addTag` 只往本地的 `tags` 集合里加字符串，不碰 `SynchedEntityData`，所以
+  `apotheosis_expansion.named` **只存在于服务端**，客户端那份实体永远没有这个标签；
+- mixin 在两端都会 apply，但客户端执行到 `getTags().contains(PROTECTED_TAG)` 时永远是 false，
+  于是客户端的 `isConverting()` 按原版算出来是 **true**（主世界确实非 piglinSafe）；
+- 而 `PiglinRenderer#isShaking` 正是读这个值：
+
+```java
+PiglinRenderer#isShaking      // 客户端：super.isShaking(mob) || (mob instanceof AbstractPiglin p && p.isConverting())
+PiglinAi#getSoundForActivity  // 服务端：isConverting() 时优先用 PIGLIN_RETREAT
+```
+
+于是服务端说「不转化」，客户端说「正在转化」——前者是伪造的返回值，后者才是渲染器的真相，
+抖动因此永远结束不了。
+
+**修法：改状态，不改方法，而且必须改一个会同步的状态。** `DATA_IMMUNE_TO_ZOMBIFICATION` 是一个
+`SynchedEntityData` 条目（`EntityDataSerializers.BOOLEAN`），会随 `ClientboundSetEntityDataPacket`
+同步给客户端——下界传送门保住猪灵用的就是它。给带标签的猪灵打开它，**未经修改的** `isConverting`
+在两端同时得到 false：
+
+- 服务端走原版 `else` 分支，每 tick 把 `timeInOverworld` 归零，300 tick 阈值永远到不了；
+- 客户端收到同一个标记，`isConverting()` 在客户端也算出 false，`PiglinRenderer#isShaking`
+  立即不再请求转化抖动——**「不许抖」正是由这一步保证的，不需要额外的客户端 mixin**；
+- `PiglinAi` 也不再选「转化前撤退」，猪灵保持完全正常的行为。
+
+**可逆。** 猪灵可能本来就是免疫的（NBT 字段或传送门），本模组不能撤销别人给的免疫。所以处理器只在
+**自己**打开免疫时才补一个 `apotheosis_expansion.named_immune` 标记；发现生物已经免疫就什么都不记。
+去掉命名标签或关闭开关时，只撤销自己做过的那一份，并把计时器清零（重新给满 15 秒）。
+标记字符集遵守 `/tag` 的 `StringArgumentType.word()`（`[0-9A-Za-z_.+-]`，不含冒号），所以脚本可以手动清。
 
 范围按需求只圈猪灵系（`AbstractPiglin` = 猪灵 + 猪灵蛮兵）。疣猪兽（Hoglin）有一个自己声明的
 同名 `isConverting`、不继承自 AbstractPiglin，本 mixin 结构上就够不到它，不受影响。
@@ -994,8 +1025,9 @@ return !this.level().dimensionType().piglinSafe()   // 主世界、末地都不 
 对场上已有的生物立即起作用。
 
 `build/verify_named_piglin_mixin.js` 静态守住第二项的全部前提：`isConverting()Z` 的生产名、
-`customServerAiStep` 确实经此门控且阈值为 300、Hoglin 不在继承链上、注入器形态
-（cancellable + `CallbackInfoReturnable<Boolean>`）、以及配置键 / mixin 注册 / 语言键的接线。
+`customServerAiStep` 确实经此门控且阈值为 300、免疫标记走 `SynchedEntityData`（即真的会同步到客户端）、
+`PiglinRenderer#isShaking` 确实读 `isConverting`（1.3.0 的抖动就是这么来的）、Hoglin 不在继承链上、
+注入器形态（普通 `CallbackInfo`、不 cancellable、无 `setReturnValue`）、以及配置键 / mixin 注册 / 语言键的接线。
 
 ---
 
@@ -1105,3 +1137,157 @@ private float saturationLevel;
 `FoodData` 初始化在构造器内、`FoodData` 确实没有 Player 字段、属性可同步且挂到了 PLAYER、
 两个 mixin 已登记、主类确实调用了 `register`，以及词条 JSON 的稀有度键全部在 Apotheosis 里存在、
 `StepFunction` 区间是整数步。
+
+---
+
+## 十八、稀有度物品标签（`apoth:rarity`）
+
+带神化词条的物品会**动态地**拥有一个按稀有度命名的物品标签，供数据包、配方、战利品与命令直接使用：
+
+```
+#apoth:rarity/common
+#apoth:rarity/uncommon
+#apoth:rarity/rare
+#apoth:rarity/epic
+#apoth:rarity/mythic
+```
+
+### 十八·一 为什么不能靠数据文件
+
+物品标签是**注册项** `Item` 的属性：数据包加载时一次性解析成 `HolderSet<Item>`，
+`ItemStack#is(TagKey)` 最终走 `Item#builtInRegistryHolder().is(tag)`。
+而稀有度是 **`ItemStack` 上的组件**（`apotheosis:rarity`）。
+同一把钻石剑，白板和史诗词条是**同一个 `Item`**，所以任何 `values` 列表都表达不了
+「这把是 epic、那把不是」。
+
+结论：标签文件只能让**名字**可解析，成员判定必须在运行时做。
+
+### 十八·二 为什么标签文件仍要存在（且是空列表）
+
+即使全部判定在运行时，标签名也必须先能被注册表查到，否则两个原版解析器会直接判定整个文件非法：
+
+| 解析器 | 未知标签的后果 |
+|---|---|
+| `Ingredient.CODEC_NONEMPTY` | 引用未知标签的**配方加载失败** |
+| `ComponentPredicateParser`（`/clear @s <谓词>` 等） | 抛 `ERROR_UNKNOWN_TAG`，整条命令不可用 |
+
+`getTagOrEmpty` 的语义因此是「未知 = 错误，空 = 合法的空集合」。所以本模组在
+`data/apoth/tags/item/rarity/` 下为五个原版稀有度各放一个 `{"values": []}`。
+
+标签由两段构成：命名空间是 `apoth`，路径前缀是 `rarity/`。这样拆是为了让整个族落在同一个路径段下——
+判定时只要比一次命名空间、一次 `startsWith("rarity/")` 就能排除其它所有标签。
+`apoth` 是**数据包命名空间**而不是模组 id（任何命名空间都能挂标签），
+所以写法可以保持 `#apoth:rarity/epic`，比带模组前缀的版本短得多。
+
+### 十八·三 判定挂在哪些调用点
+
+「这件物品在不在这个标签里」有**五条互不共享实现**的路径，全部拦截：
+
+| 调用点 | 谁在用 | 为什么原生不生效 |
+|---|---|---|
+| `ItemStack#is(TagKey)` | 最直接的查询 | 走 `Holder.Reference#is`，只认静态绑定的集合 |
+| `ItemStack#is(HolderSet)` | `ItemPredicate#test`、命令谓词、进度 | 走 `HolderSet#contains`，同样是静态集合 |
+| `ItemStack#getTags()` | 配方书搜索索引（`SessionSearchTrees`）、按标签枚举的模组 | 直接返回 `Item` 的标签流 |
+| `Ingredient#test` | **配方、回收台**、锻造 | 只遍历 `getItems()` 并按「物品」比较，**根本不看标签 id** |
+| `Ingredient#hasNoItems` | `ShapedRecipe#isIncomplete` | 空标签会展开成 `Empty Tag:` 屏障占位物，配方被判定为残缺而**从配方书隐藏** |
+
+其中 `Ingredient#test` 是最关键的一条：即便 `is(TagKey)` 答对了，配方也不会因此命中——
+它在解析期就把标签展开成了物品列表。反过来，`hasNoItems` 是最容易漏的一条：
+功能全对，但配方在配方书和 JEI/EMI 里**看不见**。
+
+### 十八·四 「带词条」是判定的一部分
+
+一个物品算数，必须**同时**满足：稀有度已绑定 **且** 至少有一条词条。
+这与神化自带的 `apotheosis:affix` 原料完全一致，也避免「只带宝石槽、不带词条」的装备
+（掉落流程同样会给它写稀有度组件）冒充词条标签。
+
+### 十八·五 为什么不动 `Holder.Reference#tags()`
+
+那个集合在 `bindTags` 时一次性绑定，游戏假设它此后**不再变化**，写进去是注册表上的数据竞争。
+按组件判定还有个额外好处：**重铸、升级、malice 改变稀有度后，标签会立刻跟着变**——
+静态绑定永远做不到这一点。
+
+### 十八·六 用法
+
+配方（照普通标签写即可）：
+
+```json
+{
+    "type": "minecraft:crafting_shapeless",
+    "ingredients": [
+        { "tag": "apoth:rarity:epic" },
+        { "item": "minecraft:nether_star" }
+    ],
+    "result": { "id": "minecraft:diamond", "count": 1 }
+}
+```
+
+命令：
+
+```
+/clear @s #apoth:rarity:epic
+```
+
+**注意语义边界**：稀有度标签表达的是「**该稀有度且带词条的任何物品**」，
+不是「某件具体物品处于该稀有度」。需要限定物品种类时与其它条件组合，例如：
+
+```json
+{
+    "type": "neoforge:components",
+    "items": "#c:tools/swords",
+    "components": { "apotheosis:rarity": "apotheosis:epic" }
+}
+```
+
+### 十八·七 数据包新增稀有度
+
+数据包加入自己的 `my_pack:fabled` 稀有度时，请一并提供
+`data/apoth/tags/item/rarity/fabled.json`（内容 `{"values": []}`）。
+运行时判定本身不查注册表、不需要这个文件；它存在只是为了让「按 id 解析标签」的
+解析器（命令、第三方模组）能接受这个名字。
+
+### 十八·八 CoFH Core 的标签展示
+
+装了 CoFH Core 时，按住 `Ctrl` 会看到它自己的标签块（灰色标题「物品标签」+ 每行一个暗灰色缩进标签）。
+它读的是 `Item#builtInRegistryHolder().tags()`，所以原生永远不包含 `#apoth:rarity/*`。
+
+本模组补上这一行，并且让它在**标签块内部**，而不是作为块外的一条游离行：
+
+| 阶段 | 做什么 | 为什么只能在这里 |
+|---|---|---|
+| `ItemTooltipEvent`（LOW） | 追加一行 `#apoth:rarity/<稀有度>` | tooltip 的**文字**在这一步决定 |
+| `RenderTooltipEvent.GatherComponents`（LOW） | 把那一行**移动**到标签块的末尾 | CoFH 在上一阶段已经把块建完，块内没有插入点 |
+
+关键细节：
+
+- 识别块靠**翻译键** `info.cofh.item_tags`，不靠渲染出来的文字（「物品标签」/「Item Tags」随语言变）
+- 识别标签行靠 `"  "` 缩进 + 暗灰色，与 CoFH 自己的行完全一致
+- **CoFH 的条目不带 `#`**：它渲染的是 `"  " + TagKey.location()`，即 `"  c:tools"`；
+  而原版高级提示里的 `#c:tools` 是另一条代码路径。插入的行会**照着同块的实际写法**生成，
+  所以不会成为块里唯一一个「多了个 `#`」的行
+- 是**移动**不是新增：那一行本来就在列表里，再插一条就会重复显示
+- 块里若已存在该稀有度（别的监听器或未来 CoFH 原生支持），只删掉自己那条，绝不并排显示两遍
+- 没有 CoFH、CoFH 的 `Show Item Tags` 关着、没按 Ctrl、白板物品——四种情况都安静地什么都不做
+- 关掉 `enable_rarity_tags` 后该行消失（热更新）
+
+### 十八·九 校验
+
+`build/verify_rarity_tags.js` 静态守住整条链路：两个目标类可解析、五个 `@Inject` 的
+成员名与描述符都真实存在、每个目标方法的 return 数（`@At("RETURN")` 会命中**每一个** return）、
+`is(TagKey)` 确实只走 `builtInRegistryHolder` 而**不读组件**（因此原生不可能生效）、
+`Ingredient#test` 确实按物品身份比较、`hasNoItems` 确实是 `isIncomplete` 的判据、
+`TagValue` 确实生成 `Empty Tag:` 屏障占位、五个标签文件都是合法 JSON 且 `values` 为空、
+mixin 配置已登记两个类、以及配置开关与其访问器一致。
+
+CoFH 展示这一半由两个脚本守住：
+
+- `build/verify_cofh_rarity_tag.js` —— 对着**真实的 CoFH jar** 逐条核对上文表格里的每个假设：
+  处理器是 `ItemTooltipEvent` 上的 `public static`、标题是 `info.cofh.item_tags` 且 `en_us`/`zh_cn`
+  都有翻译（缺翻译时 CoFH 会退化成 `literal`，块就再也认不出来）、标签行是 `"  " + TagKey.toString()`
+  的暗灰行、条目只走 `List.add(Object)`（所以块内没有索引可插）、以及 `GatherComponents` 暴露的
+  正是可原地修改的 `List<Either<FormattedText, TooltipComponent>>`。没装 CoFH 时该脚本 SKIP 掉 CoFH 部分
+  （运行时本来就是个 no-op），但仍检查我们自己的源码。
+- `build/test_cofh_rarity_tag.js` —— 把**真实的 `CoFHItemTagBlock.java`** 编译到一组最小替身上跑行为表：
+  移动而非复制、块内已有该行时删掉自己那条、块在索引 0 且行在它上面（删除后索引回移）、
+  行落在**最后一个**条目之后而不是中间、缺块/缺稀有度/空列表都是静默 no-op。
+

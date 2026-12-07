@@ -8,8 +8,8 @@
 
 ## Config file
 
-Located at `config/apotheosis_expansion-common.toml`: **5 sections, 47 entries**
-(31 literal values + 16 per-entity switches, the latter only registered when their mod is present).
+Located at `config/apotheosis_expansion-common.toml`: **5 sections, 48 entries**
+(32 literal values + 16 per-entity switches, the latter only registered when their mod is present).
 
 ---
 
@@ -84,6 +84,7 @@ sub-section's values are gone.
 | `gems` | `enable_gem_tweaks` | Master switch for gem drop tuning |
 | `gems` | `gem_drop_chance_multiplier` | Global chance multiplier |
 | `gems` | `gem_weight_multipliers` | List of `"id=multiplier"` |
+| `rarity_tags` | `enable_rarity_tags` | Whether affixed items carry `#apoth:rarity/<rarity>` item tags |
 | `compat/thermal` | `enable_thermal_invaders` | Thermal elementals, group switch |
 | `compat/thermal` | `enable_basalz_invader` | Basalz |
 | `compat/thermal` | `enable_blizz_invader` | Blizz |
@@ -163,7 +164,7 @@ Three constraints, all of which must hold:
 ./gradlew build
 ```
 
-Output: `build/libs/ApotheosisExpansion-1.21.1-neoforge-1.3.0.jar`
+Output: `build/libs/ApotheosisExpansion-1.21.1-neoforge-1.3.2.jar`
 
 **Dependencies**: Apotheosis / Placebo / Apothic Attributes resolve from
 [Shadow's Maven](https://maven.shadowsoffire.dev/releases/dev/shadowsoffire/):
@@ -214,6 +215,9 @@ node build/verify_mixin.js
 node build/test_filter_predicate.js
 node build/verify_repair_combine.js
 node build/verify_spawner_rune_tooltips.js
+node build/verify_rarity_tags.js
+node build/verify_cofh_rarity_tag.js
+node build/test_cofh_rarity_tag.js
 node build/test_spawner_rune_tooltips.js
 node build/verify_readme.js
 # ...
